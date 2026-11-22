@@ -5,6 +5,7 @@ using LoadBalancer.API.Workers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Tokens;
+using System.Net.Sockets;
 
 DotNetEnv.Env.TraversePath().Load();
 var builder = WebApplication.CreateBuilder(args);
@@ -15,7 +16,7 @@ if (string.IsNullOrWhiteSpace(builder.Configuration["LoadBalancer:InternalApiKey
 }
 
 builder.Services.Configure<LoadBalancerOptions>(builder.Configuration.GetSection("LoadBalancer"));
-
+builder.Services.Configure<AutoScalingOptions>(builder.Configuration.GetSection("AutoScaling"));
 
 builder.Services.AddHttpClient("backend", client => client.Timeout = TimeSpan.FromSeconds(30))
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
@@ -24,6 +25,18 @@ builder.Services.AddHttpClient("backend", client => client.Timeout = TimeSpan.Fr
         UseCookies = false
     });
 
+builder.Services.AddHttpClient("docker", client => client.BaseAddress = new Uri("http://docker/"))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        ConnectCallback = async (_, ct) =>
+        {
+            var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            await socket.ConnectAsync(new UnixDomainSocketEndPoint("/var/run/docker.sock"), ct);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+    });
+
+builder.Services.AddHostedService<AutoScaler>();
 builder.Services.AddSingleton<ServerRegistry>();
 builder.Services.AddSingleton<ProxyService>();
 builder.Services.AddHostedService<LoadPoller>();

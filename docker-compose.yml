@@ -1,0 +1,103 @@
+name: slae
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: slae-postgres
+    environment:
+      POSTGRES_DB: slae
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:latest
+    container_name: slae-seaweedfs
+    command: server -dir=/data -s3 -s3.config=/etc/seaweedfs/s3.json
+    volumes:
+      - seaweed:/data
+      - C:/seaweed/s3.json:/etc/seaweedfs/s3.json:ro
+
+  srv1:
+    build: ./backend
+    image: slae-server
+    container_name: slae-srv1
+    restart: on-failure
+    env_file: ./backend/SlaeSolver.API/.env
+    environment:
+      Server__ServerId: srv1
+      ConnectionStrings__SlaeSolverContext: Host=postgres;Database=slae;Username=postgres;Password=${POSTGRES_PASSWORD}
+      Storage__ServiceUrl: http://seaweedfs:8333
+    depends_on: [postgres, seaweedfs]
+
+  srv2:
+    build: ./backend
+    image: slae-server
+    container_name: slae-srv2
+    restart: on-failure
+    env_file: ./backend/SlaeSolver.API/.env
+    environment:
+      Server__ServerId: srv2
+      ConnectionStrings__SlaeSolverContext: Host=postgres;Database=slae;Username=postgres;Password=${POSTGRES_PASSWORD}
+      Storage__ServiceUrl: http://seaweedfs:8333
+    depends_on: [postgres, seaweedfs]
+
+  srv3:
+    build: ./backend
+    image: slae-server
+    container_name: slae-srv3
+    profiles: ["extra"]
+    restart: on-failure
+    env_file: ./backend/SlaeSolver.API/.env
+    environment:
+      Server__ServerId: srv3
+      ConnectionStrings__SlaeSolverContext: Host=postgres;Database=slae;Username=postgres;Password=${POSTGRES_PASSWORD}
+      Storage__ServiceUrl: http://seaweedfs:8333
+    depends_on: [postgres, seaweedfs]
+
+  srv4:
+    build: ./backend
+    image: slae-server
+    container_name: slae-srv4
+    profiles: ["extra"]
+    restart: on-failure
+    env_file: ./backend/SlaeSolver.API/.env
+    environment:
+      Server__ServerId: srv4
+      ConnectionStrings__SlaeSolverContext: Host=postgres;Database=slae;Username=postgres;Password=${POSTGRES_PASSWORD}
+      Storage__ServiceUrl: http://seaweedfs:8333
+    depends_on: [postgres, seaweedfs]
+
+  lb:
+    build:
+      context: .
+      dockerfile: loadbalancer/Dockerfile
+    container_name: slae-lb
+    user: root
+    env_file: ./loadbalancer/LoadBalancer.API/.env
+    environment:
+      ASPNETCORE_URLS: "https://+:8443;http://+:8080"
+      ASPNETCORE_HTTPS_PORT: "7127"
+      ASPNETCORE_Kestrel__Certificates__Default__Path: /https/lb.pfx
+      ASPNETCORE_Kestrel__Certificates__Default__Password: ${CERT_PASSWORD}
+      LoadBalancer__Servers__0__Id: srv1
+      LoadBalancer__Servers__0__Url: http://slae-srv1:8080
+      LoadBalancer__Servers__1__Id: srv2
+      LoadBalancer__Servers__1__Url: http://slae-srv2:8080
+      LoadBalancer__Servers__2__Id: srv3
+      LoadBalancer__Servers__2__Url: http://slae-srv3:8080
+      LoadBalancer__Servers__3__Id: srv4
+      LoadBalancer__Servers__3__Url: http://slae-srv4:8080
+      AutoScaling__Enabled: "true"
+      AutoScaling__ExtraServers__0: srv3
+      AutoScaling__ExtraServers__1: srv4
+    ports:
+      - "7127:8443"
+      - "5118:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./docker/certs:/https:ro
+    depends_on: [srv1, srv2]
+volumes:
+  pgdata:
+  seaweed:
