@@ -74,6 +74,7 @@ services:
       dockerfile: loadbalancer/Dockerfile
     container_name: slae-lb
     user: root
+    restart: on-failure
     env_file: ./loadbalancer/LoadBalancer.API/.env
     environment:
       ASPNETCORE_URLS: "https://+:8443;http://+:8080"
