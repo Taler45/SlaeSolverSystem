@@ -7,3 +7,4 @@ postman/
 .idea/
 *.user
 .env
+docker/certs/
